@@ -41,6 +41,7 @@ cd crates/codenow-core && cargo test
 
 # 2. 运营后台
 cd console && CODENOW_ADMIN_PASSWORD='至少12位的密码' go run .
+#   首次启动用这个密码创建管理员 admin（之后可在后台改密码、加管理员）
 #   打开 http://localhost:8080 新建站点
 
 # 3. 客户端（需要 Tauri 的系统依赖，见 CC Switch 的开发文档）
@@ -50,13 +51,14 @@ pnpm dev
 #   设置 VITE_CODENOW_MODE=off 可切回 CC Switch 原版界面
 ```
 
-开发版在没有配置运营后台时，会读取 `~/.codenow/site.dev.json`（或 `CODENOW_SITE_FILE` 指定的文件）作为站点配置，不验签。正式版必须从运营后台获取签名配置，打包方法见 [BUILD.md](docs/codenow/BUILD.md)。
+开发版在没有配置运营后台时，会读取 `~/.codenow/site.dev.json`（或 `CODENOW_SITE_FILE` 指定的文件）作为站点配置，不验签。正式版必须从运营后台获取签名配置，用 `node scripts/codenow-build.mjs --site <站点> --console <地址>` 打包，详见 [BUILD.md](docs/codenow/BUILD.md)。
 
 ## 文档
 
 - [架构说明](docs/codenow/ARCHITECTURE.md)
 - [站点配置字段](docs/codenow/SITE-CONFIG.md)
 - [为站点打包客户端](docs/codenow/BUILD.md)
+- [待验证事项与后续工作](docs/codenow/TODO.md)
 - [浏览器登录桥接页部署](bridge/README.md)
 - [运营后台部署](console/README.md)
 - [跟进上游 CC Switch](docs/codenow/UPSTREAM.md)

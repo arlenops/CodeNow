@@ -8,6 +8,9 @@ on:
       - "console/**"
       - "src/codenow/**"
       - "src-tauri/src/codenow/**"
+      - "src-tauri/build.rs"
+      - "bridge/**"
+      - "scripts/codenow-build.mjs"
       - ".github/workflows/codenow.yml"
   pull_request:
     paths:
@@ -15,6 +18,9 @@ on:
       - "console/**"
       - "src/codenow/**"
       - "src-tauri/src/codenow/**"
+      - "src-tauri/build.rs"
+      - "bridge/**"
+      - "scripts/codenow-build.mjs"
       - ".github/workflows/codenow.yml"
 
 permissions:

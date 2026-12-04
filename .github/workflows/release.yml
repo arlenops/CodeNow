@@ -22,6 +22,9 @@ jobs:
   # 所以这里自己跑一遍检查所有随包摘要的那份单测。
   whats-new-check:
     name: Check in-app what's new summaries
+    # CodeNow：上游 cc-switch 的发布流程（签名、公证、更新源都是上游的）。在本仓库只允许
+    # 手动干跑；正式的站点安装包用 scripts/codenow-build.mjs 构建，见 docs/codenow/BUILD.md。
+    if: github.repository == 'farion1231/cc-switch' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-22.04
     steps:
       - name: Checkout
