@@ -4,7 +4,12 @@
 //	  GET  /api/public/sites/{id}/config   signed site config
 //	  GET  /api/public/pubkey              signing public key (for build pipelines)
 //
-//	Admin (session cookie after POST /api/admin/login):
+//	Admin (session cookie after POST /api/admin/login {username, password}):
+//	  GET    /api/admin/me
+//	  POST   /api/admin/password             change own password {current, new}
+//	  GET    /api/admin/admins               owner only
+//	  PUT    /api/admin/admins/{name}        owner only; create / update {password?, role?}
+//	  DELETE /api/admin/admins/{name}        owner only
 //	  GET    /api/admin/sites
 //	  GET    /api/admin/sites/{id}
 //	  PUT    /api/admin/sites/{id}
@@ -18,7 +23,6 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
-	"crypto/subtle"
 	"embed"
 	"encoding/base64"
 	"encoding/json"
@@ -31,6 +35,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/arlenops/CodeNow/console/internal/admins"
 	"github.com/arlenops/CodeNow/console/internal/signing"
 	"github.com/arlenops/CodeNow/console/internal/site"
 	"github.com/arlenops/CodeNow/console/internal/store"
@@ -45,7 +50,6 @@ const (
 )
 
 type Options struct {
-	AdminPassword string
 	// Public base URL of this console, written into client builds.
 	PublicURL string
 	// Used by the probe endpoint; tests inject their own.
@@ -54,12 +58,13 @@ type Options struct {
 
 type Server struct {
 	opts          Options
+	admins        *admins.Store
 	store         *store.Store
 	signer        *signing.Signer
 	sessionSecret []byte
 }
 
-func New(opts Options, st *store.Store, signer *signing.Signer) *Server {
+func New(opts Options, adm *admins.Store, st *store.Store, signer *signing.Signer) *Server {
 	secret := make([]byte, 32)
 	if _, err := rand.Read(secret); err != nil {
 		panic(err)
@@ -67,7 +72,7 @@ func New(opts Options, st *store.Store, signer *signing.Signer) *Server {
 	if opts.HTTPClient == nil {
 		opts.HTTPClient = &http.Client{Timeout: 10 * time.Second}
 	}
-	return &Server{opts: opts, store: st, signer: signer, sessionSecret: secret}
+	return &Server{opts: opts, admins: adm, store: st, signer: signer, sessionSecret: secret}
 }
 
 func (s *Server) Handler() http.Handler {
@@ -78,9 +83,11 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("POST /api/admin/login", s.login)
 	mux.HandleFunc("POST /api/admin/logout", s.logout)
-	mux.Handle("GET /api/admin/me", s.admin(func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "key_id": s.signer.KeyID()})
-	}))
+	mux.Handle("GET /api/admin/me", s.admin(s.me))
+	mux.Handle("POST /api/admin/password", s.admin(s.changePassword))
+	mux.Handle("GET /api/admin/admins", s.owner(s.listAdmins))
+	mux.Handle("PUT /api/admin/admins/{name}", s.owner(s.putAdmin))
+	mux.Handle("DELETE /api/admin/admins/{name}", s.owner(s.deleteAdmin))
 	mux.Handle("GET /api/admin/sites", s.admin(s.listSites))
 	mux.Handle("GET /api/admin/sites/{id}", s.admin(s.getSite))
 	mux.Handle("PUT /api/admin/sites/{id}", s.admin(s.putSite))
@@ -122,20 +129,25 @@ func (s *Server) publicKey(w http.ResponseWriter, _ *http.Request) {
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	var body struct {
+		Username string `json:"username"`
 		Password string `json:"password"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid body")
 		return
 	}
-	if subtle.ConstantTimeCompare([]byte(body.Password), []byte(s.opts.AdminPassword)) != 1 {
+	if body.Username == "" {
+		body.Username = DefaultAdmin // single-password logins from older UIs
+	}
+	who, ok := s.admins.Verify(strings.ToLower(strings.TrimSpace(body.Username)), body.Password)
+	if !ok {
 		time.Sleep(500 * time.Millisecond) // slow down guessing
-		writeError(w, http.StatusUnauthorized, "wrong password")
+		writeError(w, http.StatusUnauthorized, "wrong username or password")
 		return
 	}
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookie,
-		Value:    s.issueSession(time.Now().Add(sessionTTL)),
+		Value:    s.issueSession(who.Username, time.Now().Add(sessionTTL)),
 		Path:     "/",
 		HttpOnly: true,
 		Secure:   r.TLS != nil || strings.HasPrefix(s.opts.PublicURL, "https://"),
@@ -145,42 +157,156 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
+// DefaultAdmin is the account created from CODENOW_ADMIN_PASSWORD on first start.
+const DefaultAdmin = "admin"
+
 func (s *Server) logout(w http.ResponseWriter, _ *http.Request) {
 	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", MaxAge: -1})
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
-func (s *Server) issueSession(expires time.Time) string {
-	exp := strconv.FormatInt(expires.Unix(), 10)
-	mac := hmac.New(sha256.New, s.sessionSecret)
-	mac.Write([]byte(exp))
-	return exp + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+// Session token: <expiry>.<base64url username>.<HMAC of both>.
+func (s *Server) issueSession(username string, expires time.Time) string {
+	payload := strconv.FormatInt(expires.Unix(), 10) + "." +
+		base64.RawURLEncoding.EncodeToString([]byte(username))
+	return payload + "." + s.sign(payload)
 }
 
-func (s *Server) validSession(token string) bool {
-	exp, sig, ok := strings.Cut(token, ".")
+func (s *Server) sign(payload string) string {
+	mac := hmac.New(sha256.New, s.sessionSecret)
+	mac.Write([]byte(payload))
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+
+// sessionUser returns the admin a valid, unexpired token belongs to. Deleted admins
+// are signed out on their next request.
+func (s *Server) sessionUser(token string) (admins.Admin, bool) {
+	i := strings.LastIndexByte(token, '.')
+	if i < 0 {
+		return admins.Admin{}, false
+	}
+	payload, sig := token[:i], token[i+1:]
+	if !hmac.Equal([]byte(sig), []byte(s.sign(payload))) {
+		return admins.Admin{}, false
+	}
+	exp, user, ok := strings.Cut(payload, ".")
 	if !ok {
-		return false
+		return admins.Admin{}, false
 	}
 	unix, err := strconv.ParseInt(exp, 10, 64)
 	if err != nil || time.Now().Unix() > unix {
-		return false
+		return admins.Admin{}, false
 	}
-	mac := hmac.New(sha256.New, s.sessionSecret)
-	mac.Write([]byte(exp))
-	want := base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
-	return hmac.Equal([]byte(sig), []byte(want))
+	name, err := base64.RawURLEncoding.DecodeString(user)
+	if err != nil {
+		return admins.Admin{}, false
+	}
+	who, err := s.admins.Get(string(name))
+	return who, err == nil
+}
+
+type ctxKey struct{}
+
+func currentAdmin(r *http.Request) admins.Admin {
+	who, _ := r.Context().Value(ctxKey{}).(admins.Admin)
+	return who
 }
 
 func (s *Server) admin(next http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c, err := r.Cookie(sessionCookie)
-		if err != nil || !s.validSession(c.Value) {
+		if err != nil {
 			writeError(w, http.StatusUnauthorized, "login required")
+			return
+		}
+		who, ok := s.sessionUser(c.Value)
+		if !ok {
+			writeError(w, http.StatusUnauthorized, "login required")
+			return
+		}
+		next(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, who)))
+	})
+}
+
+func (s *Server) owner(next http.HandlerFunc) http.Handler {
+	return s.admin(func(w http.ResponseWriter, r *http.Request) {
+		if currentAdmin(r).Role != admins.RoleOwner {
+			writeError(w, http.StatusForbidden, "only owners can manage administrators")
 			return
 		}
 		next(w, r)
 	})
+}
+
+// ---------------------------------------------------------------- admin accounts
+
+func (s *Server) me(w http.ResponseWriter, r *http.Request) {
+	who := currentAdmin(r)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok": true, "key_id": s.signer.KeyID(), "username": who.Username, "role": who.Role,
+	})
+}
+
+func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Current string `json:"current"`
+		New     string `json:"new"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid body")
+		return
+	}
+	who := currentAdmin(r)
+	if _, ok := s.admins.Verify(who.Username, body.Current); !ok {
+		time.Sleep(500 * time.Millisecond)
+		writeError(w, http.StatusForbidden, "current password is wrong")
+		return
+	}
+	if _, err := s.admins.Put(who.Username, &body.New, ""); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) listAdmins(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, s.admins.List())
+}
+
+func (s *Server) putAdmin(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Password *string     `json:"password"`
+		Role     admins.Role `json:"role"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid body")
+		return
+	}
+	if body.Password != nil && *body.Password == "" {
+		body.Password = nil
+	}
+	a, err := s.admins.Put(r.PathValue("name"), body.Password, body.Role)
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, a)
+}
+
+func (s *Server) deleteAdmin(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	if name == currentAdmin(r).Username {
+		writeError(w, http.StatusUnprocessableEntity, "you cannot delete yourself")
+		return
+	}
+	switch err := s.admins.Delete(name); {
+	case errors.Is(err, admins.ErrNotFound):
+		writeError(w, http.StatusNotFound, err.Error())
+	case err != nil:
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+	default:
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	}
 }
 
 // ---------------------------------------------------------------- admin sites
