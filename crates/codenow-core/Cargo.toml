@@ -1,0 +1,29 @@
+[package]
+name = "codenow-core"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85.0"
+license = "MIT"
+description = "CodeNow core: relay panel adapters (New API / Sub2API), signed site config, Codex config sync and desktop launcher"
+
+# Kept UI-free so it can be unit-tested without the Tauri/WebKit toolchain.
+# Versions match what src-tauri already locks, so adding this crate does not pull new dependencies.
+[dependencies]
+async-trait = "0.1"
+base64 = "0.22"
+chrono = { version = "0.4", features = ["serde"] }
+dirs = "5.0"
+log = "0.4"
+reqwest = { version = "0.12", features = ["rustls-tls", "json"] }
+ring = "0.17"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2.0"
+tokio = { version = "1", features = ["process", "time"] }
+toml_edit = "0.22"
+url = "2.5"
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "process", "time"] }
+wiremock = "0.6"

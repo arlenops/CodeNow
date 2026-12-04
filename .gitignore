@@ -29,3 +29,8 @@ copilot-api
 .history
 CODEBUDDY.md
 mainWindow.js
+
+# CodeNow
+crates/*/target/
+crates/*/Cargo.lock
+console/data/
