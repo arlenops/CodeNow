@@ -1,0 +1,65 @@
+name: CodeNow
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "crates/**"
+      - "console/**"
+      - "src/codenow/**"
+      - "src-tauri/src/codenow/**"
+      - ".github/workflows/codenow.yml"
+  pull_request:
+    paths:
+      - "crates/**"
+      - "console/**"
+      - "src/codenow/**"
+      - "src-tauri/src/codenow/**"
+      - ".github/workflows/codenow.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  core:
+    name: codenow-core (Rust)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: crates/codenow-core
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+
+  console:
+    name: console (Go)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: console
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+      - run: test -z "$(gofmt -l .)"
+      - run: go vet ./...
+      - run: go test ./...
+
+  frontend:
+    name: frontend typecheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck

@@ -1,0 +1,39 @@
+{
+  "site_id": "demo",
+  "name": "示例中转站",
+  "panel": "new_api",
+  "site_url": "https://relay.example.com",
+  "api_base_url": "https://relay.example.com/v1",
+  "brand": {
+    "app_name": "示例中转站 CodeNow",
+    "logo_url": null,
+    "primary_color": null,
+    "support_url": "https://relay.example.com/about"
+  },
+  "login": {
+    "mode": "both",
+    "bridge_url": "https://relay.example.com/codenow-bridge.html",
+    "register_url": "https://relay.example.com/register"
+  },
+  "groups": [
+    {
+      "id": "codex",
+      "display_name": "Codex 专线",
+      "description": "官方渠道，适合日常写代码",
+      "default_model": "gpt-5.5",
+      "codex_ready": true
+    }
+  ],
+  "topup": {
+    "methods": ["alipay", "wxpay"],
+    "amounts": [10, 50, 100],
+    "redeem_enabled": true
+  },
+  "notice": null,
+  "codex": {
+    "provider_id": "codenow",
+    "key_placement": "bearer_token",
+    "wire_api": "responses"
+  },
+  "version": 1
+}
