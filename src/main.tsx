@@ -1,6 +1,8 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
+// CodeNow: single-site client UI (set VITE_CODENOW_MODE=off to get the original CC Switch UI)
+import { CodeNowApp } from "./codenow/CodeNowApp";
 import { DatabaseUpgrade } from "./components/DatabaseUpgrade";
 import { UpdateProvider } from "./contexts/UpdateContext";
 import "./index.css";
@@ -31,6 +33,8 @@ import { initializeWindowActivity } from "@/lib/windowActivity";
 import { initializeInputModality } from "@/lib/inputModality";
 import { initializeInterfacePrefs } from "@/lib/interfacePrefs";
 import { disableContextMenu } from "@/lib/disableContextMenu";
+
+const CODENOW_MODE = import.meta.env.VITE_CODENOW_MODE !== "off";
 
 installGlobalErrorHandlers();
 disableContextMenu();
@@ -151,7 +155,7 @@ async function bootstrap() {
               <MotionConfig reducedMotion="user">
                 {/* 全局悬停提示：移上去立即出现（HoverTip） */}
                 <TooltipProvider delayDuration={0} skipDelayDuration={0}>
-                  <App />
+                  {CODENOW_MODE ? <CodeNowApp /> : <App />}
                 </TooltipProvider>
               </MotionConfig>
               <Toaster />

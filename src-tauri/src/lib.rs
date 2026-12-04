@@ -13,6 +13,8 @@ mod codex_config;
 mod codex_history_migration;
 mod codex_rollout_file;
 mod codex_state_db;
+// CodeNow: single-site client mode (see src-tauri/src/codenow/mod.rs)
+mod codenow;
 mod commands;
 mod config;
 mod copilot_config;
@@ -321,6 +323,10 @@ fn handle_deeplink_url(
     focus_main_window: bool,
     source: &str,
 ) -> bool {
+    // CodeNow: browser-login callback (codenow://auth?...)
+    if crate::codenow::handle_auth_callback(app, url_str) {
+        return true;
+    }
     if !url_str.starts_with("ccswitch://") {
         return false;
     }
@@ -1302,6 +1308,8 @@ pub fn run() {
             );
             // 将同一个实例注入到全局状态，避免重复创建导致的不一致
             app.manage(app_state);
+            // CodeNow
+            app.manage(codenow::CodeNowState::default());
             app.manage(services::kimi_oauth::KimiOAuthManager::default());
             app.manage(commands::QoderAuthState::default());
 
@@ -2005,6 +2013,19 @@ pub fn run() {
             commands::delete_daily_memory_file,
             commands::search_daily_memory_files,
             commands::open_workspace_directory,
+            // CodeNow single-site mode
+            codenow::codenow_get_site,
+            codenow::codenow_get_session,
+            codenow::codenow_login,
+            codenow::codenow_begin_browser_login,
+            codenow::codenow_logout,
+            codenow::codenow_profile,
+            codenow::codenow_groups,
+            codenow::codenow_create_topup,
+            codenow::codenow_redeem,
+            codenow::codenow_sync,
+            codenow::codenow_launch,
+            codenow::codenow_restore_codex,
         ]);
 
     let app = builder
