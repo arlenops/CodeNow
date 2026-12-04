@@ -281,6 +281,14 @@ impl SystemKeychain {
         }
     }
 
+    /// CodeNow 单站点模式保存中转站会话的那一条（见 `crate::codenow::session_store`）。
+    pub fn codenow(account: &'static str) -> Self {
+        Self {
+            service: "CodeNow",
+            account,
+        }
+    }
+
     /// 真机测试用的另一条，别动 agy 那条。
     #[cfg(all(test, any(target_os = "macos", windows)))]
     pub fn named(service: &'static str, account: &'static str) -> Self {

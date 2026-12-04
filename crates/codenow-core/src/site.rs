@@ -310,8 +310,7 @@ pub(crate) mod tests {
     fn verifies_console_fixture() {
         let raw = include_str!("../../../console/testdata/signed_site.json");
         let fixture: serde_json::Value = serde_json::from_str(raw).unwrap();
-        let signed: SignedSiteConfig =
-            serde_json::from_value(fixture["signed"].clone()).unwrap();
+        let signed: SignedSiteConfig = serde_json::from_value(fixture["signed"].clone()).unwrap();
         let config = signed
             .verify(fixture["public_key"].as_str().unwrap())
             .unwrap();

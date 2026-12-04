@@ -20,8 +20,8 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::{
-    trim_base, ApiKeyInfo, LoginInput, PayAction, Profile, RelayAdapter, RelayGroup, Session,
-    SessionKind, TopupOrder,
+    normalize_unix, trim_base, ApiKeyInfo, LoginInput, PayAction, Profile, RelayAdapter,
+    RelayGroup, Session, SessionKind, TopupOrder,
 };
 use crate::site::PanelKind;
 use crate::{CoreError, Result};
@@ -202,7 +202,7 @@ impl RelayAdapter for Sub2ApiAdapter {
                 let auth: AuthData = self
                     .send(
                         self.req(Method::POST, "/auth/login/2fa")
-                            .json(&json!({ "temp_token": temp_token, "totp_code": code })),
+                            .json(&json!({ "temp_token": temp_token, "totp_code": code.trim() })),
                     )
                     .await?;
                 self.session_from(auth, None)
@@ -212,6 +212,7 @@ impl RelayAdapter for Sub2ApiAdapter {
                 token,
                 username,
                 refresh_token,
+                expires_at,
             } => Ok(Session {
                 panel: PanelKind::Sub2Api,
                 // The bridge hands over the browser's login tokens.
@@ -220,7 +221,7 @@ impl RelayAdapter for Sub2ApiAdapter {
                 username: username.unwrap_or_default(),
                 access_token: token,
                 refresh_token,
-                expires_at: None,
+                expires_at: expires_at.map(normalize_unix),
             }),
         }
     }

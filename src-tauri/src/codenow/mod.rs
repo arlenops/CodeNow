@@ -4,6 +4,8 @@
 //! three hooks in `lib.rs` (module declaration, `manage`, command list) and one line in
 //! `handle_deeplink_url` for the `codenow://auth` browser-login callback.
 
+mod session_store;
+
 use std::path::PathBuf;
 
 use codenow_core::codex::{self, CodexPaths};
@@ -16,6 +18,7 @@ use codenow_core::store::{FileSessionStore, SessionStore};
 use codenow_core::sync::{sync_group, SyncReport};
 use codenow_core::CoreError;
 use serde::Serialize;
+use session_store::KeychainSessionStore;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::sync::Mutex;
 
@@ -24,7 +27,12 @@ const SITE_ID: Option<&str> = option_env!("CODENOW_SITE_ID");
 const CONSOLE_URL: Option<&str> = option_env!("CODENOW_CONSOLE_URL");
 const CONFIG_PUBKEY: Option<&str> = option_env!("CODENOW_CONFIG_PUBKEY");
 
-pub const AUTH_CALLBACK_PREFIX: &str = "codenow://auth";
+/// Product name of this build (tray, login item). Set per site by build.rs.
+pub const APP_NAME: &str = env!("CODENOW_APP_NAME");
+/// False for `VITE_CODENOW_MODE=off` builds, which keep the full CC Switch UI and tray.
+pub const SINGLE_SITE: bool = !cfg!(codenow_multi);
+/// `codenow://auth` or `codenow-<site>://auth`, see build.rs.
+pub const AUTH_CALLBACK_PREFIX: &str = concat!(env!("CODENOW_DEEPLINK_SCHEME"), "://auth");
 pub const SESSION_CHANGED_EVENT: &str = "codenow://session-changed";
 
 pub struct CodeNowState {
@@ -32,7 +40,7 @@ pub struct CodeNowState {
     site: Mutex<Option<SiteConfig>>,
     session: Mutex<Option<Session>>,
     pending_browser_login: Mutex<Option<String>>,
-    store: FileSessionStore,
+    store: KeychainSessionStore,
 }
 
 impl Default for CodeNowState {
@@ -47,15 +55,17 @@ impl Default for CodeNowState {
             site: Mutex::new(None),
             session: Mutex::new(None),
             pending_browser_login: Mutex::new(None),
-            store: FileSessionStore::new(data_dir().join("session.json")),
+            store: KeychainSessionStore::new(
+                SITE_ID.unwrap_or("dev"),
+                FileSessionStore::new(data_dir().join("session.json")),
+            ),
         }
     }
 }
 
+/// Same directory as the rest of the app's data (`crate::config::APP_DIR_NAME`).
 fn data_dir() -> PathBuf {
-    dirs::home_dir()
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join(".codenow")
+    crate::config::get_home_dir().join(crate::config::APP_DIR_NAME)
 }
 
 fn backup_dir() -> PathBuf {
@@ -227,9 +237,7 @@ pub async fn codenow_get_site(state: State<'_, CodeNowState>) -> CmdResult<SiteC
 }
 
 #[tauri::command]
-pub async fn codenow_get_session(
-    state: State<'_, CodeNowState>,
-) -> CmdResult<Option<SessionView>> {
+pub async fn codenow_get_session(state: State<'_, CodeNowState>) -> CmdResult<Option<SessionView>> {
     let (_, adapter) = adapter(&state).await?;
     match current_session(&state, adapter.as_ref()).await {
         Ok(s) => Ok(Some(SessionView::from(&s))),
@@ -264,7 +272,8 @@ pub async fn codenow_begin_browser_login(
         .ok_or_else(|| CmdError::other("not_configured", "no bridge_url in site config"))?;
     let nonce = uuid::Uuid::new_v4().simple().to_string();
     *state.pending_browser_login.lock().await = Some(nonce.clone());
-    let mut url = url::Url::parse(&bridge).map_err(|e| CmdError::other("invalid", e.to_string()))?;
+    let mut url =
+        url::Url::parse(&bridge).map_err(|e| CmdError::other("invalid", e.to_string()))?;
     url.query_pairs_mut()
         .append_pair("state", &nonce)
         .append_pair("callback", AUTH_CALLBACK_PREFIX);
@@ -272,7 +281,7 @@ pub async fn codenow_begin_browser_login(
 }
 
 /// Called from `handle_deeplink_url` for
-/// `codenow://auth?state=..&uid=..&token=..&username=..[&refresh=..]` (see `bridge/`).
+/// `codenow://auth?state=..&uid=..&token=..&username=..[&refresh=..&expires=..]` (see `bridge/`).
 /// Returns true when the URL was ours.
 pub fn handle_auth_callback(app: &AppHandle, url_str: &str) -> bool {
     if !url_str.starts_with(AUTH_CALLBACK_PREFIX) {
@@ -318,6 +327,7 @@ async fn complete_browser_login(state: &CodeNowState, url_str: &str) -> CmdResul
             token,
             username: q.get("username").cloned(),
             refresh_token: q.get("refresh").cloned(),
+            expires_at: q.get("expires").and_then(|v| v.parse().ok()),
         })
         .await?;
     // Validate the token before keeping it.
@@ -332,7 +342,11 @@ pub async fn codenow_logout(
 ) -> CmdResult<()> {
     if remove_codex_config {
         let site = load_site(&state).await?;
-        codex::unapply(&CodexPaths::detect(), &site.codex.provider_id, &backup_dir())?;
+        codex::unapply(
+            &CodexPaths::detect(),
+            &site.codex.provider_id,
+            &backup_dir(),
+        )?;
     }
     set_session(&state, None).await
 }
@@ -429,7 +443,13 @@ fn auto_submit_form(url: &str, fields: &std::collections::BTreeMap<String, Strin
     }
     let inputs: String = fields
         .iter()
-        .map(|(k, v)| format!(r#"<input type="hidden" name="{}" value="{}">"#, esc(k), esc(v)))
+        .map(|(k, v)| {
+            format!(
+                r#"<input type="hidden" name="{}" value="{}">"#,
+                esc(k),
+                esc(v)
+            )
+        })
         .collect();
     format!(
         r#"<!doctype html><meta charset="utf-8"><title>Redirecting to payment…</title>

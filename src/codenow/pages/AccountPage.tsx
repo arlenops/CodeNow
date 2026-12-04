@@ -1,19 +1,16 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
+import { QRCodeSVG } from "qrcode.react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toast } from "@/lib/toast";
 import { codenowApi, queryKeys } from "../api";
+import { methodLabel, NS } from "../i18n";
 import { errorMessage, type SiteConfig, type TopupView } from "../types";
 
-const METHOD_LABELS: Record<string, string> = {
-  alipay: "支付宝",
-  wxpay: "微信支付",
-  stripe: "Stripe",
-  easypay: "易支付",
-};
-
 export function AccountPage({ site }: { site: SiteConfig }) {
+  const { t } = useTranslation(NS);
   const queryClient = useQueryClient();
   // Balance when a payment page was opened; while set, the balance is polled.
   const [pollFrom, setPollFrom] = useState<number | null>(null);
@@ -37,9 +34,9 @@ export function AccountPage({ site }: { site: SiteConfig }) {
     if (pollFrom !== null && balance !== undefined && balance !== pollFrom) {
       setPollFrom(null);
       setQr(null);
-      toast.success("充值已到账");
+      toast.success(t("account.credited"));
     }
-  }, [balance, pollFrom]);
+  }, [balance, pollFrom, t]);
 
   // …or after five minutes.
   useEffect(() => {
@@ -51,9 +48,12 @@ export function AccountPage({ site }: { site: SiteConfig }) {
   const topup = useMutation({
     mutationFn: () => codenowApi.createTopup(amount, method),
     onSuccess: (view: TopupView) => {
-      if (view.type === "qr_code") setQr(view.content);
       setPollFrom(profile.data?.balance ?? 0);
-      toast.info("请在打开的页面完成支付，到账后余额会自动刷新");
+      if (view.type === "qr_code") {
+        setQr(view.content);
+      } else {
+        toast.info(t("account.payOpened"));
+      }
     },
     onError: (e) => toast.error(errorMessage(e)),
   });
@@ -62,7 +62,7 @@ export function AccountPage({ site }: { site: SiteConfig }) {
     mutationFn: () => codenowApi.redeem(redeemCode.trim()),
     onSuccess: () => {
       setRedeemCode("");
-      toast.success("兑换成功");
+      toast.success(t("account.redeemed"));
       void queryClient.invalidateQueries({ queryKey: queryKeys.profile });
     },
     onError: (e) => toast.error(errorMessage(e)),
@@ -71,13 +71,13 @@ export function AccountPage({ site }: { site: SiteConfig }) {
   return (
     <div className="mx-auto max-w-2xl space-y-8">
       <section className="rounded-lg border border-border p-5">
-        <div className="text-sm text-fg-2">账户余额</div>
+        <div className="text-sm text-fg-2">{t("account.balance")}</div>
         <div className="mt-1 text-3xl font-semibold">
           {profile.data ? `$${profile.data.balance.toFixed(2)}` : "—"}
         </div>
         {profile.data?.used != null && (
           <div className="mt-1 text-xs text-fg-3">
-            已用 ${profile.data.used.toFixed(2)}
+            {t("account.used", { amount: `$${profile.data.used.toFixed(2)}` })}
           </div>
         )}
         {profile.isError && (
@@ -89,7 +89,7 @@ export function AccountPage({ site }: { site: SiteConfig }) {
 
       {site.topup.methods.length > 0 && (
         <section className="space-y-3">
-          <h2 className="text-base font-semibold">在线充值</h2>
+          <h2 className="text-base font-semibold">{t("account.topup")}</h2>
           <div className="flex flex-wrap gap-2">
             {amounts.map((a) => (
               <Button
@@ -110,7 +110,7 @@ export function AccountPage({ site }: { site: SiteConfig }) {
                 size="sm"
                 onClick={() => setMethod(m)}
               >
-                {METHOD_LABELS[m] ?? m}
+                {methodLabel(t, m)}
               </Button>
             ))}
           </div>
@@ -118,23 +118,31 @@ export function AccountPage({ site }: { site: SiteConfig }) {
             disabled={topup.isPending || !method}
             onClick={() => topup.mutate()}
           >
-            去支付
+            {t("account.pay")}
           </Button>
           {qr && (
-            // TODO: render as a QR image (add a QR library).
-            <p className="break-all rounded-md bg-subtle p-3 text-xs text-fg-2">
-              请用手机扫码支付：{qr}
-            </p>
+            <div className="flex flex-col items-center gap-2 rounded-lg border border-border p-4">
+              <div className="text-sm font-medium">
+                {t("account.scanToPay")}
+              </div>
+              {/* White quiet zone so phone cameras can read it in dark mode too. */}
+              <div className="rounded-md bg-white p-3">
+                <QRCodeSVG value={qr} size={192} marginSize={0} />
+              </div>
+              <div className="text-xs text-fg-3">
+                {t("account.scanWaiting")}
+              </div>
+            </div>
           )}
         </section>
       )}
 
       {site.topup.redeem_enabled && (
         <section className="space-y-3">
-          <h2 className="text-base font-semibold">兑换码</h2>
+          <h2 className="text-base font-semibold">{t("account.redeem")}</h2>
           <div className="flex gap-2">
             <Input
-              placeholder="输入兑换码"
+              placeholder={t("account.redeemPlaceholder")}
               value={redeemCode}
               onChange={(e) => setRedeemCode(e.target.value)}
             />
@@ -143,7 +151,7 @@ export function AccountPage({ site }: { site: SiteConfig }) {
               disabled={!redeemCode.trim() || redeem.isPending}
               onClick={() => redeem.mutate()}
             >
-              兑换
+              {t("account.redeemButton")}
             </Button>
           </div>
         </section>

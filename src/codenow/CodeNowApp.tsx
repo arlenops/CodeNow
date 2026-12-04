@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { codenowApi, onSessionChanged, queryKeys } from "./api";
 import { errorMessage } from "./types";
+import { NS } from "./i18n";
 import { LoginPage } from "./pages/LoginPage";
 import { AccountPage } from "./pages/AccountPage";
 import { GroupsPage } from "./pages/GroupsPage";
@@ -16,6 +18,7 @@ type Tab = "groups" | "account" | "launch" | "settings";
  * when VITE_CODENOW_MODE is not "off" (see src/main.tsx).
  */
 export function CodeNowApp() {
+  const { t } = useTranslation(NS);
   const queryClient = useQueryClient();
   const [tab, setTab] = useState<Tab>("groups");
 
@@ -41,14 +44,14 @@ export function CodeNowApp() {
   }, [queryClient]);
 
   if (site.isPending) {
-    return <CenteredNote>正在加载站点配置…</CenteredNote>;
+    return <CenteredNote>{t("common.loadingSite")}</CenteredNote>;
   }
   if (site.isError) {
     return (
       <CenteredNote>
-        无法加载站点配置：{errorMessage(site.error)}
+        {t("common.siteFailed", { error: errorMessage(site.error) })}
         <br />
-        请检查网络后重启软件，或联系站点客服。
+        {t("common.siteFailedHint")}
       </CenteredNote>
     );
   }
@@ -56,7 +59,7 @@ export function CodeNowApp() {
   const appName = site.data.brand.app_name || site.data.name;
 
   if (session.isPending) {
-    return <CenteredNote>正在检查登录状态…</CenteredNote>;
+    return <CenteredNote>{t("common.checkingSession")}</CenteredNote>;
   }
   if (!session.data) {
     return <LoginPage site={site.data} appName={appName} />;
@@ -76,14 +79,14 @@ export function CodeNowApp() {
           <span className="text-base font-semibold">{appName}</span>
         </div>
         <SegmentedControl<Tab>
-          aria-label="导航"
+          aria-label={t("common.nav")}
           value={tab}
           onValueChange={setTab}
           items={[
-            { value: "groups", label: "分组与同步" },
-            { value: "account", label: "账户与充值" },
-            { value: "launch", label: "启动" },
-            { value: "settings", label: "设置" },
+            { value: "groups", label: t("tabs.groups") },
+            { value: "account", label: t("tabs.account") },
+            { value: "launch", label: t("tabs.launch") },
+            { value: "settings", label: t("tabs.settings") },
           ]}
         />
         <span className="text-sm text-fg-2">{session.data.username}</span>

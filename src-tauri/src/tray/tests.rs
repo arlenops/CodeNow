@@ -3293,3 +3293,48 @@ fn panel_quota_serializes_shows_used_only_when_enabled() {
     assert_eq!(used_json["showsUsed"], serde_json::json!(true));
     assert_eq!(used_json["lines"][0]["shortLabel"], "5h");
 }
+
+// ─── CodeNow ──────────────────────────────────────────────────────────────────
+
+#[test]
+fn codenow_brand_replaces_upstream_name() {
+    assert_eq!(
+        brand_with("退出 CC Switch（路由服务会停止）".into(), "某某 CodeNow"),
+        "退出 某某 CodeNow（路由服务会停止）"
+    );
+    assert_eq!(
+        brand_with("Lightweight mode".into(), "X"),
+        "Lightweight mode"
+    );
+}
+
+#[test]
+fn codenow_single_site_menu_has_no_provider_rows() {
+    let app = snapshot(AppType::Codex, TrayMode::Direct, Vec::new());
+    let full = build_menu_model_with(
+        &zh(),
+        &MenuStatus::default(),
+        &[app.clone()],
+        false,
+        now(),
+        false,
+    );
+    let trimmed = build_menu_model_with(&zh(), &MenuStatus::default(), &[app], false, now(), true);
+    let ids = |menu: &[TrayEntry]| -> Vec<String> {
+        menu.iter()
+            .filter_map(|e| match e {
+                TrayEntry::Item { id, .. }
+                | TrayEntry::Check { id, .. }
+                | TrayEntry::Submenu { id, .. } => Some(id.clone()),
+                TrayEntry::Separator => None,
+            })
+            .collect()
+    };
+    let full_ids = ids(&full);
+    assert!(full_ids.iter().any(|id| id == "lightweight_mode"));
+    assert!(full_ids.len() > 3, "{full_ids:?}");
+    assert_eq!(
+        ids(&trimmed),
+        vec!["show_main".to_string(), "quit".to_string()]
+    );
+}

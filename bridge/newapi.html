@@ -28,7 +28,8 @@
   </div>
   <script>
   (function () {
-    var PAT_SCOPES = ["profile:view", "api_key:view", "api_key:edit", "api_key:reveal", "wallet:view", "wallet:edit"];
+    // Must match PAT_SCOPES in crates/codenow-core/src/relay/newapi.rs (new-api action names: read / write / reveal).
+    var PAT_SCOPES = ["api_key:read", "api_key:reveal", "api_key:write", "profile:read", "wallet:read", "wallet:write"];
     var params = new URLSearchParams(location.search);
     var state = params.get("state");
     var callback = params.get("callback") || "codenow://auth";
@@ -50,19 +51,92 @@
       try { return await res.json(); } catch (e) { return {}; }
     }
 
-    // Modern New API: refresh cookie -> short login token -> long-lived scoped PAT.
+    // ---- password encryption (new-api "v2" envelope, see crates/codenow-core/src/relay/password_crypto.rs)
+    function b64(buf) {
+      var bytes = new Uint8Array(buf), s = "";
+      for (var i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+      return btoa(s);
+    }
+    function pemToDer(pem) {
+      var body = pem.replace(/-----[^-]+-----/g, "").replace(/\s+/g, "");
+      var raw = atob(body), out = new Uint8Array(raw.length);
+      for (var i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+      return out.buffer;
+    }
+    async function encryptPassword(password) {
+      var k = await json(await fetch("/api/user/login/encryption-key", { credentials: "include" }));
+      if (!k.success || !k.data || !k.data.enabled) return { password: password };
+      var enc = new TextEncoder();
+      var rsa = await crypto.subtle.importKey("spki", pemToDer(k.data.public_key),
+        { name: "RSA-OAEP", hash: "SHA-256" }, false, ["encrypt"]);
+      var aesRaw = crypto.getRandomValues(new Uint8Array(32));
+      var nonce = crypto.getRandomValues(new Uint8Array(12));
+      var wrapped = await crypto.subtle.encrypt({ name: "RSA-OAEP", label: enc.encode("password-v2") }, rsa, aesRaw);
+      var aes = await crypto.subtle.importKey("raw", aesRaw, "AES-GCM", false, ["encrypt"]);
+      var sealed = await crypto.subtle.encrypt(
+        { name: "AES-GCM", iv: nonce, additionalData: enc.encode("password-v2:" + k.data.kid) }, aes, enc.encode(password));
+      return { password_encrypted: "v2." + b64(wrapped) + "." + b64(nonce) + "." + b64(sealed), encryption_key_id: k.data.kid };
+    }
+
+    // Ask the user for a password or one-time code on this page; resolves with the value.
+    function ask(label, type) {
+      return new Promise(function (resolve) {
+        $("text").className = "muted";
+        $("text").textContent = label;
+        var input = document.createElement("input");
+        input.type = type;
+        input.autocomplete = type === "password" ? "current-password" : "one-time-code";
+        input.style.cssText = "display:block;width:100%;box-sizing:border-box;margin-top:12px;padding:8px;border:1px solid #d0d7de;border-radius:8px;font:inherit";
+        var go = document.createElement("button");
+        go.textContent = "确认";
+        var submit = function () { if (input.value) resolve(input.value); };
+        go.onclick = submit;
+        input.onkeydown = function (e) { if (e.key === "Enter") submit(); };
+        $("actions").replaceChildren(input, go);
+        input.focus();
+      });
+    }
+
+    // Modern New API: refresh cookie -> login token -> security proof -> long-lived scoped PAT.
     async function modern() {
       var r = await json(await fetch("/api/user/auth/refresh", { method: "POST", credentials: "include" }));
       if (!r.success || !r.data || !r.data.access_token) return null;
       var user = r.data.user || {};
+      var headers = {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer " + r.data.access_token,
+        "New-Api-User": String(user.id)
+      };
+      var scope = "access_token.generate";
+      var context = { scopes: PAT_SCOPES, expires_at: 0 };
+
+      // Creating a token needs a fresh verification (2FA code, or the password when 2FA is off).
+      var req = await json(await fetch("/api/verify/methods?scope=" + scope, { credentials: "include", headers: headers }));
+      var methods = (req.data && req.data.methods) || [];
+      var usable = function (m) { return methods.some(function (x) { return x.method === m && x.available; }); };
+      var body = { scope: scope, context: context };
+      if (usable("2fa")) {
+        body.method = "2fa";
+        body.code = (await ask("请输入两步验证码以授权客户端。", "text")).trim();
+      } else if (usable("password")) {
+        body.method = "password";
+        Object.assign(body, await encryptPassword(await ask("请输入本站登录密码以授权客户端。", "password")));
+      } else {
+        throw new Error("你的账号只能用通行密钥或第三方登录验证，暂不支持授权客户端。请设置密码或两步验证后重试。");
+      }
+      $("actions").replaceChildren();
+      $("text").textContent = "正在授权…";
+      var proof = await json(await fetch("/api/verify", {
+        method: "POST", credentials: "include", headers: headers, body: JSON.stringify(body)
+      }));
+      if (!proof.success || !proof.data || !proof.data.proof_token) {
+        throw new Error(proof.message || "验证失败");
+      }
+
       var pat = await json(await fetch("/api/user/access_tokens", {
         method: "POST",
         credentials: "include",
-        headers: {
-          "Content-Type": "application/json",
-          "Authorization": "Bearer " + r.data.access_token,
-          "New-Api-User": String(user.id)
-        },
+        headers: Object.assign({ "X-Security-Proof": proof.data.proof_token }, headers),
         body: JSON.stringify({ name: "CodeNow", scopes: PAT_SCOPES, expires_at: 0 })
       }));
       if (!pat.success || !pat.data || !pat.data.token) {
@@ -117,7 +191,8 @@
       $("actions").replaceChildren(a, again);
     }
 
-    if (!state || callback !== "codenow://auth") {
+    // codenow://auth, or codenow-<site>://auth for per-site builds (src-tauri/build.rs).
+    if (!state || !/^codenow(-[a-z0-9-]+)?:\/\/auth$/.test(callback)) {
       fail("链接无效，请从客户端重新点击「用浏览器登录」。");
       return;
     }

@@ -1310,6 +1310,9 @@ pub fn run() {
             app.manage(app_state);
             // CodeNow
             app.manage(codenow::CodeNowState::default());
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.set_title(codenow::APP_NAME);
+            }
             app.manage(services::kimi_oauth::KimiOAuthManager::default());
             app.manage(commands::QoderAuthState::default());
 

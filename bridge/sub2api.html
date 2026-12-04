@@ -50,20 +50,31 @@
         uid: String(user.id),
         username: user.username || user.email || "",
         token: token,
-        refresh: localStorage.getItem("refresh_token") || ""
+        refresh: localStorage.getItem("refresh_token") || "",
+        // Milliseconds since epoch (frontend/src/api/auth.ts setTokenExpiresAt).
+        expires: localStorage.getItem("token_expires_at") || ""
       };
+    }
+
+    // Sub2API rotates refresh tokens: if the browser and the client both kept this session,
+    // whichever refreshed first would sign the other out. The client takes it over and this
+    // browser signs out (same keys the web app clears on logout).
+    function signOutBrowser() {
+      ["auth_token", "refresh_token", "auth_user", "token_expires_at"].forEach(function (k) {
+        localStorage.removeItem(k);
+      });
     }
 
     function authorize() {
       var login = readLogin();
       if (!login) return needLogin();
-      // TODO: mint a dedicated session for the client instead of sharing the browser's
-      // tokens; the client renewing them may sign this browser out.
       var q = new URLSearchParams({ state: state, uid: login.uid, token: login.token, username: login.username });
       if (login.refresh) q.set("refresh", login.refresh);
+      if (login.expires) q.set("expires", login.expires);
+      signOutBrowser();
       location.href = callback + "?" + q.toString();
       $("title").textContent = "已授权";
-      $("text").textContent = "可以关闭此页面，回到客户端。";
+      $("text").textContent = "登录已交给客户端，本浏览器已退出登录。可以关闭此页面，回到客户端。";
       $("actions").replaceChildren();
     }
 
@@ -81,12 +92,13 @@
       $("actions").replaceChildren(a, again);
     }
 
-    if (!state || callback !== "codenow://auth") {
+    // codenow://auth, or codenow-<site>://auth for per-site builds (src-tauri/build.rs).
+    if (!state || !/^codenow(-[a-z0-9-]+)?:\/\/auth$/.test(callback)) {
       $("text").className = "err";
       $("text").textContent = "链接无效，请从客户端重新点击「用浏览器登录」。";
       return;
     }
-    $("text").textContent = "客户端请求使用你的账号登录。确认是你本人在操作后继续。";
+    $("text").textContent = "客户端请求使用你的账号登录。确认是你本人在操作后继续。授权后本浏览器会退出登录。";
     button("授权登录", authorize);
   })();
   </script>

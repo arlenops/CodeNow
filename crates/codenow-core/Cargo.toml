@@ -7,17 +7,21 @@ license = "MIT"
 description = "CodeNow core: relay panel adapters (New API / Sub2API), signed site config, Codex config sync and desktop launcher"
 
 # Kept UI-free so it can be unit-tested without the Tauri/WebKit toolchain.
-# Versions match what src-tauri already locks, so adding this crate does not pull new dependencies.
+# Versions match what src-tauri already locks where possible; rsa is only for New API's
+# optional password encryption.
 [dependencies]
 async-trait = "0.1"
 base64 = "0.22"
 chrono = { version = "0.4", features = ["serde"] }
 dirs = "5.0"
 log = "0.4"
+rand = "0.8"
 reqwest = { version = "0.12", features = ["rustls-tls", "json"] }
 ring = "0.17"
+rsa = { version = "0.9", features = ["sha2"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+sha2 = "0.10"
 thiserror = "2.0"
 tokio = { version = "1", features = ["process", "time"] }
 toml_edit = "0.22"

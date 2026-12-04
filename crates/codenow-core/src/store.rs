@@ -1,8 +1,7 @@
 //! Where the relay session lives between launches.
 //!
-//! TODO: replace [`FileSessionStore`] with the OS keychain (macOS Keychain, Windows
-//! Credential Manager, Secret Service on Linux) before release. The trait keeps the
-//! rest of the code independent of that choice.
+//! The desktop app stores it in the OS keychain (`src-tauri/src/codenow/session_store.rs`)
+//! and uses [`FileSessionStore`] only as a fallback and for migrating older installs.
 
 use std::fs;
 use std::path::PathBuf;

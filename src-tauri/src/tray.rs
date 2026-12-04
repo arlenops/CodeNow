@@ -2314,11 +2314,31 @@ enum TrayEntry {
     Separator,
 }
 
+/// CodeNow: 托盘显示的软件名。测试构建保持上游的「CC Switch」，让上游测试照常比对文案。
+const BRAND_NAME: &str = if cfg!(test) {
+    "CC Switch"
+} else {
+    crate::codenow::APP_NAME
+};
+
+/// CodeNow: 上游文案里写死了「CC Switch」，在这一处统一换成本构建的软件名。
+fn brand(text: String) -> String {
+    brand_with(text, BRAND_NAME)
+}
+
+fn brand_with(text: String, name: &str) -> String {
+    if text.contains("CC Switch") {
+        text.replace("CC Switch", name)
+    } else {
+        text
+    }
+}
+
 impl TrayEntry {
     fn item(id: impl Into<String>, text: impl Into<String>) -> Self {
         Self::Item {
             id: id.into(),
-            text: text.into(),
+            text: brand(text.into()),
             enabled: true,
         }
     }
@@ -2326,7 +2346,7 @@ impl TrayEntry {
     fn label(id: impl Into<String>, text: impl Into<String>) -> Self {
         Self::Item {
             id: id.into(),
-            text: text.into(),
+            text: brand(text.into()),
             enabled: false,
         }
     }
@@ -2334,7 +2354,7 @@ impl TrayEntry {
     fn check(id: impl Into<String>, text: impl Into<String>, enabled: bool, checked: bool) -> Self {
         Self::Check {
             id: id.into(),
-            text: text.into(),
+            text: brand(text.into()),
             enabled,
             checked,
         }
@@ -2666,12 +2686,26 @@ fn app_entry(
     }
 }
 
+/// CodeNow 单站点模式下精简托盘菜单。测试构建保留完整菜单，让上游测试照常覆盖。
+const TRIM_MENU: bool = crate::codenow::SINGLE_SITE && !cfg!(test);
+
 fn build_menu_model(
     texts: &TrayTexts,
     status: &MenuStatus,
     apps: &[AppSnapshot],
     lightweight: bool,
     now: chrono::DateTime<chrono::Local>,
+) -> Vec<TrayEntry> {
+    build_menu_model_with(texts, status, apps, lightweight, now, TRIM_MENU)
+}
+
+fn build_menu_model_with(
+    texts: &TrayTexts,
+    status: &MenuStatus,
+    apps: &[AppSnapshot],
+    lightweight: bool,
+    now: chrono::DateTime<chrono::Local>,
+    single_site: bool,
 ) -> Vec<TrayEntry> {
     let mut menu = Vec::new();
     let problems = &status.problems;
@@ -2712,19 +2746,22 @@ fn build_menu_model(
     }
     menu.push(TrayEntry::Separator);
 
-    if !apps.is_empty() {
-        menu.extend(apps.iter().map(|snapshot| app_entry(texts, snapshot, now)));
-        menu.push(TrayEntry::Separator);
-    }
+    // CodeNow 单站点模式：没有多供应商切换、轻量模式和 CC Switch 官网入口。
+    if !single_site {
+        if !apps.is_empty() {
+            menu.extend(apps.iter().map(|snapshot| app_entry(texts, snapshot, now)));
+            menu.push(TrayEntry::Separator);
+        }
 
-    menu.push(TrayEntry::check(
-        "lightweight_mode",
-        texts.lightweight_mode,
-        true,
-        lightweight,
-    ));
-    menu.push(TrayEntry::Separator);
-    menu.push(TrayEntry::item("open_website", texts.open_website));
+        menu.push(TrayEntry::check(
+            "lightweight_mode",
+            texts.lightweight_mode,
+            true,
+            lightweight,
+        ));
+        menu.push(TrayEntry::Separator);
+        menu.push(TrayEntry::item("open_website", texts.open_website));
+    }
     // 不换成系统自带的 quit：它不经过 app.exit(0) 的退出流程，客户端指回直连、停服务只能在
     // RunEvent::Exit 里限时补做（见 lib.rs 的 cleanup_before_system_exit）。
     // 有应用在用路由服务时把这个后果写在「退出」上（后果不进说明，写在按钮文字里）。
@@ -3153,7 +3190,7 @@ pub(crate) fn collect_panel_model(app_state: &AppState) -> Result<PanelModel, Ap
         lightweight: crate::lightweight::is_lightweight_mode(),
         quit_hint: status
             .routing_in_use
-            .then(|| texts.quit_stops_routing.to_string()),
+            .then(|| brand(texts.quit_stops_routing.to_string())),
     })
 }
 
@@ -3335,17 +3372,17 @@ fn icon_with_problem_dot(icon: &Image<'_>, template: bool) -> Image<'static> {
 pub const TRAY_TOOLTIP_ENABLED: bool = cfg!(not(target_os = "macos"));
 
 /// 托盘默认悬停提示（构建托盘时已设置；无问题时与之相同，启动首轮无需再调 `set_tooltip`）。
-pub const DEFAULT_TRAY_TOOLTIP: &str = "CC Switch";
+pub const DEFAULT_TRAY_TOOLTIP: &str = BRAND_NAME;
 
 /// 悬停提示：平时 `CC Switch`，出问题时 `CC Switch · 需要处理：<问题区第一条>`。额度不算问题。
 fn tray_tooltip(texts: &TrayTexts, problems: &[TrayProblem]) -> String {
     match problems.first() {
         None => DEFAULT_TRAY_TOOLTIP.to_string(),
         Some(problem) => truncate_chars(
-            &fill(
+            &brand(fill(
                 texts.tooltip_problem,
                 &[("problem", &problem_text(texts, problem))],
-            ),
+            )),
             MAX_TOOLTIP_CHARS,
         ),
     }

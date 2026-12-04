@@ -11,6 +11,7 @@ use crate::site::{PanelKind, SiteConfig};
 use crate::Result;
 
 pub mod newapi;
+pub mod password_crypto;
 pub mod sub2api;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -68,6 +69,9 @@ pub enum LoginInput {
         /// Sub2API only: lets the client renew the browser's login token.
         #[serde(default)]
         refresh_token: Option<String>,
+        /// Sub2API only: when `token` expires (unix seconds or milliseconds).
+        #[serde(default)]
+        expires_at: Option<i64>,
     },
 }
 
@@ -168,6 +172,15 @@ pub fn adapter_for(site: &SiteConfig, http: reqwest::Client) -> Box<dyn RelayAda
 /// Name of the key CodeNow keeps per group, so repeated syncs reuse one key.
 pub fn key_name_for_group(group: &str) -> String {
     format!("codenow-{group}")
+}
+
+/// Accept unix seconds or milliseconds.
+pub(crate) fn normalize_unix(t: i64) -> i64 {
+    if t > 10_000_000_000 {
+        t / 1000
+    } else {
+        t
+    }
 }
 
 pub(crate) fn trim_base(url: &str) -> String {

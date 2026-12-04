@@ -1,11 +1,14 @@
 import { useMutation } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/lib/toast";
 import { ExternalLink } from "../ExternalLink";
 import { codenowApi } from "../api";
+import { NS } from "../i18n";
 import { errorMessage, type LaunchOutcome } from "../types";
 
 export function LaunchPage() {
+  const { t } = useTranslation(NS);
   const launch = useMutation({
     mutationFn: codenowApi.launch,
     onError: (e) => toast.error(errorMessage(e)),
@@ -14,18 +17,15 @@ export function LaunchPage() {
   return (
     <div className="mx-auto max-w-md space-y-5 pt-8 text-center">
       <div className="space-y-1">
-        <h2 className="text-lg font-semibold">启动 ChatGPT 桌面端</h2>
-        <p className="text-sm text-fg-2">
-          配置只在启动时读取。已打开的会先关闭再重新打开，打开后切到 Codex
-          即可使用。
-        </p>
+        <h2 className="text-lg font-semibold">{t("launch.title")}</h2>
+        <p className="text-sm text-fg-2">{t("launch.intro")}</p>
       </div>
       <Button
         className="w-full"
         disabled={launch.isPending}
         onClick={() => launch.mutate()}
       >
-        {launch.isPending ? "正在启动…" : "一键启动"}
+        {launch.isPending ? t("launch.pending") : t("launch.button")}
       </Button>
       {launch.data && <Outcome outcome={launch.data} />}
     </div>
@@ -33,26 +33,23 @@ export function LaunchPage() {
 }
 
 function Outcome({ outcome }: { outcome: LaunchOutcome }) {
+  const { t } = useTranslation(NS);
   switch (outcome.type) {
     case "started":
-      return (
-        <p className="text-sm text-fg-2">已打开，请在左上角切换到 Codex。</p>
-      );
+      return <p className="text-sm text-fg-2">{t("launch.started")}</p>;
     case "restarted":
-      return <p className="text-sm text-fg-2">已重启，新配置已生效。</p>;
+      return <p className="text-sm text-fg-2">{t("launch.restarted")}</p>;
     case "not_installed":
       return (
         <p className="text-sm text-fg-2">
-          没有检测到 ChatGPT 桌面端，
-          <ExternalLink href={outcome.download_url}>前往官网下载</ExternalLink>
-          ，安装后回到这里再点一次。
+          {t("launch.notInstalledBefore")}
+          <ExternalLink href={outcome.download_url}>
+            {t("launch.notInstalledLink")}
+          </ExternalLink>
+          {t("launch.notInstalledAfter")}
         </p>
       );
     case "unsupported":
-      return (
-        <p className="text-sm text-fg-2">
-          当前系统没有 ChatGPT 桌面端。配置已写好，可以直接在终端运行 codex。
-        </p>
-      );
+      return <p className="text-sm text-fg-2">{t("launch.unsupported")}</p>;
   }
 }

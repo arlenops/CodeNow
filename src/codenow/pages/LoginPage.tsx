@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -6,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { toast } from "@/lib/toast";
 import { ExternalLink } from "../ExternalLink";
 import { codenowApi, queryKeys } from "../api";
+import { NS } from "../i18n";
 import {
   errorMessage,
   isCodeNowError,
@@ -19,6 +21,7 @@ interface Props {
 }
 
 export function LoginPage({ site, appName }: Props) {
+  const { t } = useTranslation(NS);
   const queryClient = useQueryClient();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -31,7 +34,8 @@ export function LoginPage({ site, appName }: Props) {
   const allowPassword = site.login.mode !== "browser";
   const allowBrowser =
     site.login.mode !== "password" && Boolean(site.login.bridge_url);
-  const usernameLabel = site.panel === "sub2_api" ? "邮箱" : "用户名";
+  const usernameLabel =
+    site.panel === "sub2_api" ? t("login.email") : t("login.username");
 
   const login = useMutation({
     mutationFn: (input: LoginInput) => codenowApi.login(input),
@@ -78,22 +82,24 @@ export function LoginPage({ site, appName }: Props) {
             />
           ) : null}
           <h1 className="text-lg font-semibold text-fg-1">{appName}</h1>
-          <p className="text-sm text-fg-2">登录 {site.name} 账号</p>
+          <p className="text-sm text-fg-2">
+            {t("login.title", { site: site.name })}
+          </p>
         </div>
 
         {allowPassword && (
           <form className="space-y-4" onSubmit={submit}>
             {twoFactor ? (
               <div className="space-y-2">
-                <Label htmlFor="otp">两步验证码</Label>
+                <Label htmlFor="otp">{t("login.otp")}</Label>
                 <Input
                   id="otp"
-                  inputMode="numeric"
                   autoComplete="one-time-code"
                   value={code}
                   onChange={(e) => setCode(e.target.value)}
                   autoFocus
                 />
+                <p className="text-xs text-fg-3">{t("login.otpHint")}</p>
               </div>
             ) : (
               <>
@@ -108,7 +114,7 @@ export function LoginPage({ site, appName }: Props) {
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="password">密码</Label>
+                  <Label htmlFor="password">{t("login.password")}</Label>
                   <Input
                     id="password"
                     type="password"
@@ -120,8 +126,25 @@ export function LoginPage({ site, appName }: Props) {
               </>
             )}
             <Button type="submit" className="w-full" disabled={login.isPending}>
-              {login.isPending ? "登录中…" : twoFactor ? "验证" : "登录"}
+              {login.isPending
+                ? t("login.pending")
+                : twoFactor
+                  ? t("login.verify")
+                  : t("login.submit")}
             </Button>
+            {twoFactor && (
+              <Button
+                type="button"
+                variant="ghost"
+                className="w-full"
+                onClick={() => {
+                  setTwoFactor(null);
+                  setCode("");
+                }}
+              >
+                {t("login.back")}
+              </Button>
+            )}
           </form>
         )}
 
@@ -133,11 +156,11 @@ export function LoginPage({ site, appName }: Props) {
               disabled={browserLogin.isPending}
               onClick={() => browserLogin.mutate()}
             >
-              用浏览器登录
+              {t("login.browser")}
             </Button>
             {waitingBrowser && (
               <p className="text-center text-xs text-fg-3">
-                请在浏览器中完成登录，完成后会自动回到这里。
+                {t("login.browserWaiting")}
               </p>
             )}
           </div>
@@ -145,8 +168,10 @@ export function LoginPage({ site, appName }: Props) {
 
         {site.login.register_url ? (
           <p className="text-center text-xs text-fg-3">
-            还没有账号？
-            <ExternalLink href={site.login.register_url}>去注册</ExternalLink>
+            {t("login.noAccount")}
+            <ExternalLink href={site.login.register_url}>
+              {t("login.register")}
+            </ExternalLink>
           </p>
         ) : null}
       </div>
