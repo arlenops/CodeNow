@@ -1,0 +1,94 @@
+<!doctype html>
+<!--
+  CodeNow browser-login bridge for Sub2API.
+  Must be served from the relay's own origin (e.g. https://relay.example.com/codenow-bridge.html)
+  so it can read the browser's login tokens. See bridge/README.md.
+-->
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>登录客户端</title>
+  <style>
+    body { font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+           display: flex; min-height: 100vh; align-items: center; justify-content: center; margin: 0; background: #f6f8fa; color: #1f2328; }
+    .card { background: #fff; border: 1px solid #d0d7de; border-radius: 12px; padding: 32px; width: 360px; text-align: center; }
+    button, a.btn { display: inline-block; margin-top: 16px; padding: 8px 20px; border-radius: 8px; border: 0; background: #0969da;
+                    color: #fff; font: inherit; cursor: pointer; text-decoration: none; }
+    .muted { color: #656d76; font-size: 13px; }
+    .err { color: #cf222e; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2 id="title">授权登录客户端</h2>
+    <p id="text" class="muted"></p>
+    <div id="actions"></div>
+  </div>
+  <script>
+  (function () {
+    var params = new URLSearchParams(location.search);
+    var state = params.get("state");
+    var callback = params.get("callback") || "codenow://auth";
+    var $ = function (id) { return document.getElementById(id); };
+
+    function button(label, onClick) {
+      var b = document.createElement("button");
+      b.textContent = label;
+      b.onclick = onClick;
+      $("actions").replaceChildren(b);
+    }
+
+    // Sub2API's web app keeps its tokens in localStorage (frontend/src/api/auth.ts).
+    function readLogin() {
+      var token = localStorage.getItem("auth_token");
+      var user = null;
+      try { user = JSON.parse(localStorage.getItem("auth_user") || "null"); } catch (e) {}
+      if (!token || !user || !user.id) return null;
+      return {
+        uid: String(user.id),
+        username: user.username || user.email || "",
+        token: token,
+        refresh: localStorage.getItem("refresh_token") || ""
+      };
+    }
+
+    function authorize() {
+      var login = readLogin();
+      if (!login) return needLogin();
+      // TODO: mint a dedicated session for the client instead of sharing the browser's
+      // tokens; the client renewing them may sign this browser out.
+      var q = new URLSearchParams({ state: state, uid: login.uid, token: login.token, username: login.username });
+      if (login.refresh) q.set("refresh", login.refresh);
+      location.href = callback + "?" + q.toString();
+      $("title").textContent = "已授权";
+      $("text").textContent = "可以关闭此页面，回到客户端。";
+      $("actions").replaceChildren();
+    }
+
+    function needLogin() {
+      $("text").textContent = "请先在本站登录，登录后回到这个页面。";
+      var a = document.createElement("a");
+      a.className = "btn";
+      a.href = "/login";
+      a.target = "_blank";
+      a.textContent = "去登录";
+      var again = document.createElement("button");
+      again.textContent = "我已登录，继续";
+      again.style.marginLeft = "8px";
+      again.onclick = authorize;
+      $("actions").replaceChildren(a, again);
+    }
+
+    if (!state || callback !== "codenow://auth") {
+      $("text").className = "err";
+      $("text").textContent = "链接无效，请从客户端重新点击「用浏览器登录」。";
+      return;
+    }
+    $("text").textContent = "客户端请求使用你的账号登录。确认是你本人在操作后继续。";
+    button("授权登录", authorize);
+  })();
+  </script>
+</body>
+</html>

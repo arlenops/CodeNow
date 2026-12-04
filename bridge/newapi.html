@@ -1,0 +1,129 @@
+<!doctype html>
+<!--
+  CodeNow browser-login bridge for New API.
+  Must be served from the relay's own origin (e.g. https://relay.example.com/codenow-bridge.html)
+  so it can use the browser's login session. See bridge/README.md.
+-->
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>登录客户端</title>
+  <style>
+    body { font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+           display: flex; min-height: 100vh; align-items: center; justify-content: center; margin: 0; background: #f6f8fa; color: #1f2328; }
+    .card { background: #fff; border: 1px solid #d0d7de; border-radius: 12px; padding: 32px; width: 360px; text-align: center; }
+    button, a.btn { display: inline-block; margin-top: 16px; padding: 8px 20px; border-radius: 8px; border: 0; background: #0969da;
+                    color: #fff; font: inherit; cursor: pointer; text-decoration: none; }
+    .muted { color: #656d76; font-size: 13px; }
+    .err { color: #cf222e; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2 id="title">授权登录客户端</h2>
+    <p id="text" class="muted">正在检查登录状态…</p>
+    <div id="actions"></div>
+  </div>
+  <script>
+  (function () {
+    var PAT_SCOPES = ["profile:view", "api_key:view", "api_key:edit", "api_key:reveal", "wallet:view", "wallet:edit"];
+    var params = new URLSearchParams(location.search);
+    var state = params.get("state");
+    var callback = params.get("callback") || "codenow://auth";
+    var $ = function (id) { return document.getElementById(id); };
+
+    function fail(msg) {
+      $("text").className = "err";
+      $("text").textContent = msg;
+    }
+
+    function button(label, onClick) {
+      var b = document.createElement("button");
+      b.textContent = label;
+      b.onclick = onClick;
+      $("actions").replaceChildren(b);
+    }
+
+    async function json(res) {
+      try { return await res.json(); } catch (e) { return {}; }
+    }
+
+    // Modern New API: refresh cookie -> short login token -> long-lived scoped PAT.
+    async function modern() {
+      var r = await json(await fetch("/api/user/auth/refresh", { method: "POST", credentials: "include" }));
+      if (!r.success || !r.data || !r.data.access_token) return null;
+      var user = r.data.user || {};
+      var pat = await json(await fetch("/api/user/access_tokens", {
+        method: "POST",
+        credentials: "include",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": "Bearer " + r.data.access_token,
+          "New-Api-User": String(user.id)
+        },
+        body: JSON.stringify({ name: "CodeNow", scopes: PAT_SCOPES, expires_at: 0 })
+      }));
+      if (!pat.success || !pat.data || !pat.data.token) {
+        throw new Error(pat.message || "创建访问令牌失败");
+      }
+      return { uid: user.id, username: user.username || "", token: pat.data.token };
+    }
+
+    // Older New API: cookie session + user cached in localStorage -> legacy access token.
+    // Note: this endpoint regenerates the user's legacy access token.
+    async function legacy() {
+      var user = null;
+      try { user = JSON.parse(localStorage.getItem("user") || "null"); } catch (e) {}
+      if (!user || !user.id) return null;
+      var t = await json(await fetch("/api/user/token", {
+        credentials: "include",
+        headers: { "New-Api-User": String(user.id) }
+      }));
+      if (!t.success || !t.data) return null;
+      return { uid: user.id, username: user.username || "", token: t.data };
+    }
+
+    async function authorize() {
+      $("actions").replaceChildren();
+      $("text").className = "muted";
+      $("text").textContent = "正在授权…";
+      try {
+        var result = (await modern()) || (await legacy());
+        if (!result) return needLogin();
+        var q = new URLSearchParams({ state: state, uid: String(result.uid), token: result.token, username: result.username });
+        location.href = callback + "?" + q.toString();
+        $("title").textContent = "已授权";
+        $("text").textContent = "可以关闭此页面，回到客户端。";
+      } catch (e) {
+        fail(e.message || String(e));
+        button("重试", authorize);
+      }
+    }
+
+    function needLogin() {
+      $("text").className = "muted";
+      $("text").textContent = "请先在本站登录，登录后回到这个页面。";
+      var a = document.createElement("a");
+      a.className = "btn";
+      a.href = "/login";
+      a.target = "_blank";
+      a.textContent = "去登录";
+      var again = document.createElement("button");
+      again.textContent = "我已登录，继续";
+      again.style.marginLeft = "8px";
+      again.onclick = authorize;
+      $("actions").replaceChildren(a, again);
+    }
+
+    if (!state || callback !== "codenow://auth") {
+      fail("链接无效，请从客户端重新点击「用浏览器登录」。");
+      return;
+    }
+    $("text").textContent = "客户端请求使用你的账号登录。确认是你本人在操作后继续。";
+    button("授权登录", authorize);
+  })();
+  </script>
+</body>
+</html>
