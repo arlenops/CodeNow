@@ -60,13 +60,16 @@ fn claim_test_home_slot() -> PathBuf {
     unreachable!("slot numbers are unbounded")
 }
 
+/// CodeNow: app data dir name (`.codenow` by default), see src-tauri/build.rs.
+pub const APP_DIR: &str = env!("CODENOW_APP_DIR_NAME");
+
 /// 清理测试目录中生成的配置文件与缓存。
 pub fn reset_test_fs() {
     let home = ensure_test_home();
     for sub in [
         ".claude",
         ".codex",
-        ".cc-switch",
+        APP_DIR,
         ".gemini",
         ".grok",
         ".hermes",
