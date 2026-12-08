@@ -178,11 +178,15 @@ async fn current_session(state: &CodeNowState, adapter: &dyn RelayAdapter) -> Cm
                 *guard = Some(next.clone());
                 return Ok(next);
             }
-            Err(e) => {
+            // Only a refused refresh ends the session; a network error (offline, site
+            // down) keeps it, and the old token is used while it is still valid.
+            Err(CoreError::Unauthorized) => {
                 *guard = None;
                 state.store.clear()?;
-                return Err(e.into());
+                return Err(CoreError::Unauthorized.into());
             }
+            Err(e) if session.expires_soon(0) => return Err(e.into()),
+            Err(e) => log::warn!("codenow: session refresh failed, keeping it: {e}"),
         }
     }
     Ok(session)
@@ -487,6 +491,44 @@ pub async fn codenow_sync(
 #[tauri::command]
 pub async fn codenow_launch() -> CmdResult<LaunchOutcome> {
     Ok(launcher::restart_chatgpt().await?)
+}
+
+/// Whether this build trusts an updater key (scripts/codenow-build.mjs sets one only
+/// when the operator passes `--updater-pubkey`).
+fn updates_configured(app: &tauri::AppHandle) -> bool {
+    app.config()
+        .plugins
+        .0
+        .get("updater")
+        .is_some_and(|updater| {
+            let pubkey = updater.get("pubkey").and_then(|v| v.as_str()).unwrap_or("");
+            let endpoints = updater
+                .get("endpoints")
+                .and_then(|v| v.as_array())
+                .map_or(0, Vec::len);
+            !pubkey.trim().is_empty() && endpoints > 0
+        })
+}
+
+#[tauri::command]
+pub fn codenow_updates_configured(app: tauri::AppHandle) -> bool {
+    updates_configured(&app)
+}
+
+/// Checks the operator's update feed; returns the newer version, if any. Installing
+/// goes through the upstream `install_update_and_restart` command.
+#[tauri::command]
+pub async fn codenow_check_update(app: tauri::AppHandle) -> CmdResult<Option<String>> {
+    if !updates_configured(&app) {
+        return Ok(None);
+    }
+    let updater =
+        crate::app_update::build_updater(&app).map_err(|e| CmdError::other("update", e))?;
+    let update = updater
+        .check()
+        .await
+        .map_err(|e| CmdError::other("update", e.to_string()))?;
+    Ok(update.map(|u| u.version))
 }
 
 #[tauri::command]

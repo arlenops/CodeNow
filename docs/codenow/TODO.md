@@ -28,6 +28,18 @@
 - [x] 自动更新：去掉 CC Switch 的公钥；站点包用 `scripts/codenow-build.mjs` 传入运营者自己的公钥，不传则关闭自动更新。
 - [x] 每个站点独立的应用标识（`com.codenow.<站点>`）和深链接协议（`codenow-<站点>://`），同一台电脑可以装多个站点的客户端。
 - [x] 上游的 GitHub Actions：删除同步 R2、stale、labeler、schema-version、赞助链接、CODEOWNERS；上游发布流程只允许手动干跑。
+- [x] 上游 CI 在本仓库跑通：修了 clippy、knip；删除上游的多语言 README（介绍的是 CC Switch）及其一致性测试；界面文案检查改为对照 CodeNow 自己的词典。
+- [x] 站点包的「检查更新 / 安装并重启」入口（设置页，只在带更新公钥的包里出现）。
+- [x] 会话刷新遇到断网不再清掉登录，只有服务器明确拒绝才退出。
+- [x] 运营后台登录限流（同一用户名或 IP 15 分钟内失败 10 次即暂停）。
+
+## 已知限制（暂不处理）
+
+- 后台登录限流按用户名计数，攻击者可以故意输错让某个管理员暂时（15 分钟）登不上。
+- 后台会话密钥在内存里，重启后所有管理员需要重新登录。
+- Linux 版的登录回调协议注册沿用上游逻辑：本机已有 `cc-switch-handler.desktop`（装过 CC Switch 或另一个站点包）时不会重新注册。ChatGPT 桌面端没有 Linux 版，不影响 macOS / Windows。
+- 可执行文件名仍是 `cc-switch`（Cargo 包名），任务管理器里能看到；安装包名称、窗口和托盘已用软件名。
+- 上游的问题模板（`.github/ISSUE_TEMPLATE`）、`SUPPORT.md`、`CONTRIBUTING.md`、`CHANGELOG.md` 仍是 CC Switch 的内容。
 
 ## 贴牌与发布（需要运营者自己的证书和素材）
 

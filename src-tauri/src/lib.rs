@@ -2029,6 +2029,8 @@ pub fn run() {
             codenow::codenow_sync,
             codenow::codenow_launch,
             codenow::codenow_restore_codex,
+            codenow::codenow_updates_configured,
+            codenow::codenow_check_update,
         ]);
 
     let app = builder

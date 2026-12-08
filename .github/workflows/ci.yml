@@ -288,31 +288,6 @@ jobs:
       - name: Unit tests
         run: pnpm test:unit --project=jsdom --shard=${{ matrix.shard }}/2
 
-  # 只改 README*.md 时不触发整套前端检查，单独跑多语言 README 一致性测试。
-  readme-parity:
-    name: README Parity
-    runs-on: ubuntu-latest
-    needs: changes
-    if: needs.changes.outputs.readme == 'true' && needs.changes.outputs.frontend != 'true'
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v6
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version: "20"
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Run README parity test
-        run: pnpm test:unit --project=node-unisolated tests/config/readmeParity.test.ts
-
   # 纯 Rust PR 补跑跨端契约和 CI 路径覆盖测试，避免配置与平台代码静默漂移。
   frontend-contracts:
     name: Frontend Contract Tests
@@ -559,7 +534,7 @@ jobs:
   ci-gate:
     name: CI gate
     runs-on: ubuntu-latest
-    needs: [changes, frontend, frontend-tests, readme-parity, frontend-contracts, backend]
+    needs: [changes, frontend, frontend-tests, frontend-contracts, backend]
     if: always()
     permissions: {}
     steps:

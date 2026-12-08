@@ -27,6 +27,10 @@ export const codenowApi = {
   sync: (groupId: string) => invoke<SyncReport>("codenow_sync", { groupId }),
   launch: () => invoke<LaunchOutcome>("codenow_launch"),
   restoreCodex: () => invoke<string | null>("codenow_restore_codex"),
+  updatesConfigured: () => invoke<boolean>("codenow_updates_configured"),
+  checkUpdate: () => invoke<string | null>("codenow_check_update"),
+  /** Upstream command: downloads (or reuses the downloaded package), installs, restarts. */
+  installUpdate: () => invoke<boolean>("install_update_and_restart"),
 };
 
 /** Fired after a browser login comes back through `codenow://auth`. */

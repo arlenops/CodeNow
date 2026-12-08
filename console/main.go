@@ -8,6 +8,7 @@
 //	CODENOW_PUBLIC_URL      public https URL of this console (baked into client builds)
 //	CODENOW_ADDR            listen address, default :8080
 //	CODENOW_DATA_DIR        data directory, default ./data (sites.json, admins.json, signing.key)
+//	CODENOW_TRUST_PROXY     "1" behind a reverse proxy: rate-limit logins by X-Forwarded-For
 package main
 
 import (
@@ -53,7 +54,7 @@ func run() error {
 		return err
 	}
 
-	srv := server.New(server.Options{PublicURL: publicURL}, adm, st, signer)
+	srv := server.New(server.Options{PublicURL: publicURL, TrustProxy: os.Getenv("CODENOW_TRUST_PROXY") == "1"}, adm, st, signer)
 	log.Printf("CodeNow console on %s (public URL %s)", addr, publicURL)
 	log.Printf("config signing key %s — back up %s; clients are built against it",
 		signer.KeyID(), filepath.Join(dataDir, "signing.key"))

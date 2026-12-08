@@ -3314,7 +3314,7 @@ fn codenow_single_site_menu_has_no_provider_rows() {
     let full = build_menu_model_with(
         &zh(),
         &MenuStatus::default(),
-        &[app.clone()],
+        std::slice::from_ref(&app),
         false,
         now(),
         false,

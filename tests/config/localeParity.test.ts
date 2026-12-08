@@ -3,6 +3,7 @@ import path from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import en from "@/i18n/locales/en.json";
+import { en as codenowEn, zh as codenowZh } from "@/codenow/locales";
 
 // Include every translation file, so adding a locale immediately tests its
 // keys, interpolation variables, and rich-text tags against English.
@@ -170,10 +171,12 @@ describe("translation keys used in code", () => {
   // The session reader passes its scoped translator (keys under
   // sessionManager.reader) to helpers as `t`.
   const readerDir = path.join("components", "sessions", "reader");
-  const exists = (key: string) =>
-    reference.has(key) ||
-    reference.has(`${key}_one`) ||
-    reference.has(`${key}_other`);
+  // CodeNow pages use their own namespace (src/codenow/locales.ts).
+  const codenowDir = "codenow" + path.sep;
+  const codenowKeys = flattenStrings(codenowEn);
+  const has = (dict: Map<string, string>, key: string) =>
+    dict.has(key) || dict.has(`${key}_one`) || dict.has(`${key}_other`);
+  const exists = (key: string) => has(reference, key);
 
   it("defines every literal key passed to t() or i18nKey in English", () => {
     const missing: string[] = [];
@@ -186,6 +189,10 @@ describe("translation keys used in code", () => {
       );
       for (const key of keys.filter(Boolean)) {
         checked += 1;
+        if (file.startsWith(codenowDir)) {
+          if (!has(codenowKeys, key)) missing.push(`${file}: ${key}`);
+          continue;
+        }
         const scoped = file.startsWith(readerDir)
           ? `sessionManager.reader.${key}`
           : undefined;
@@ -196,6 +203,14 @@ describe("translation keys used in code", () => {
     }
     expect(checked).toBeGreaterThan(1000);
     expect(missing).toEqual([]);
+  });
+});
+
+describe("CodeNow strings", () => {
+  it("has the same keys in Chinese and English", () => {
+    expect([...flattenStrings(codenowZh).keys()].sort()).toEqual(
+      [...flattenStrings(codenowEn).keys()].sort(),
+    );
   });
 });
 

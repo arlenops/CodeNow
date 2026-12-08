@@ -54,6 +54,8 @@ type Options struct {
 	PublicURL string
 	// Used by the probe endpoint; tests inject their own.
 	HTTPClient *http.Client
+	// Behind a reverse proxy: take the client IP from the last X-Forwarded-For entry.
+	TrustProxy bool
 }
 
 type Server struct {
@@ -62,6 +64,7 @@ type Server struct {
 	store         *store.Store
 	signer        *signing.Signer
 	sessionSecret []byte
+	logins        *loginLimiter
 }
 
 func New(opts Options, adm *admins.Store, st *store.Store, signer *signing.Signer) *Server {
@@ -72,7 +75,10 @@ func New(opts Options, adm *admins.Store, st *store.Store, signer *signing.Signe
 	if opts.HTTPClient == nil {
 		opts.HTTPClient = &http.Client{Timeout: 10 * time.Second}
 	}
-	return &Server{opts: opts, admins: adm, store: st, signer: signer, sessionSecret: secret}
+	return &Server{
+		opts: opts, admins: adm, store: st, signer: signer, sessionSecret: secret,
+		logins: newLoginLimiter(loginFailLimit, loginFailWindow),
+	}
 }
 
 func (s *Server) Handler() http.Handler {
@@ -139,12 +145,21 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	if body.Username == "" {
 		body.Username = DefaultAdmin // single-password logins from older UIs
 	}
-	who, ok := s.admins.Verify(strings.ToLower(strings.TrimSpace(body.Username)), body.Password)
+	username := strings.ToLower(strings.TrimSpace(body.Username))
+	keys := []string{"user:" + username, "ip:" + clientIP(r, s.opts.TrustProxy)}
+	if wait, blocked := s.logins.blocked(keys...); blocked {
+		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
+		writeError(w, http.StatusTooManyRequests, "too many failed logins, try again later")
+		return
+	}
+	who, ok := s.admins.Verify(username, body.Password)
 	if !ok {
+		s.logins.fail(keys...)
 		time.Sleep(500 * time.Millisecond) // slow down guessing
 		writeError(w, http.StatusUnauthorized, "wrong username or password")
 		return
 	}
+	s.logins.succeed(username)
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookie,
 		Value:    s.issueSession(who.Username, time.Now().Add(sessionTTL)),
@@ -156,6 +171,12 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	})
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
+
+// Failed logins allowed per username and per client IP in each window.
+const (
+	loginFailLimit  = 10
+	loginFailWindow = 15 * time.Minute
+)
 
 // DefaultAdmin is the account created from CODENOW_ADMIN_PASSWORD on first start.
 const DefaultAdmin = "admin"

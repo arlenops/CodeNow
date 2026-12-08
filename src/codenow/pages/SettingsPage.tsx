@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { getVersion } from "@tauri-apps/api/app";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -64,6 +65,8 @@ export function SettingsPage({ site }: { site: SiteConfig }) {
         </div>
       </section>
 
+      <UpdateSection />
+
       <section className="space-y-3">
         <h2 className="text-base font-semibold">{t("settings.logoutTitle")}</h2>
         <div className="flex items-center gap-2">
@@ -94,5 +97,70 @@ export function SettingsPage({ site }: { site: SiteConfig }) {
         <div>{t("settings.credits")}</div>
       </section>
     </div>
+  );
+}
+
+/** Shown only in builds made with the operator's updater key (scripts/codenow-build.mjs). */
+function UpdateSection() {
+  const { t } = useTranslation(NS);
+  const configured = useQuery({
+    queryKey: ["codenow", "updates-configured"],
+    queryFn: codenowApi.updatesConfigured,
+    staleTime: Infinity,
+  });
+  const version = useQuery({
+    queryKey: ["codenow", "app-version"],
+    queryFn: getVersion,
+    staleTime: Infinity,
+  });
+  const check = useMutation({
+    mutationFn: codenowApi.checkUpdate,
+    onSuccess: (next) => {
+      if (!next) toast.success(t("settings.upToDate"));
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+  const install = useMutation({
+    mutationFn: codenowApi.installUpdate,
+    // Resolves false when the release was withdrawn meanwhile; on success the app restarts.
+    onSuccess: (installed) => {
+      if (!installed) toast.info(t("settings.upToDate"));
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+
+  if (!configured.data) return null;
+  const available = check.data;
+  return (
+    <section className="space-y-2">
+      <h2 className="text-base font-semibold">{t("settings.updateTitle")}</h2>
+      {version.data && (
+        <p className="text-sm text-fg-2">
+          {t("settings.appVersion", { version: version.data })}
+        </p>
+      )}
+      {available ? (
+        <div className="flex items-center gap-3">
+          <span className="text-sm">
+            {t("settings.updateAvailable", { version: available })}
+          </span>
+          <Button disabled={install.isPending} onClick={() => install.mutate()}>
+            {install.isPending
+              ? t("settings.installingUpdate")
+              : t("settings.installUpdate")}
+          </Button>
+        </div>
+      ) : (
+        <Button
+          variant="neutral"
+          disabled={check.isPending}
+          onClick={() => check.mutate()}
+        >
+          {check.isPending
+            ? t("settings.checkingUpdate")
+            : t("settings.checkUpdate")}
+        </Button>
+      )}
+    </section>
   );
 }
